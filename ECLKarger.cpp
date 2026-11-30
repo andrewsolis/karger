@@ -42,13 +42,14 @@ June 2018.
 #include <random>
 #include <unordered_set>
 #include <vector>
+#include <set>
+#include <algorithm>
+#include <span>
 // Set to true for debug builds, false for release
 constexpr bool DEBUG_MODE = true;
 
 #include <stdlib.h>
 #include <stdio.h>
-#include <set>
-#include <algorithm>
 #include <sys/time.h>
 
 // add progress bar library
@@ -60,7 +61,7 @@ constexpr bool DEBUG_MODE = true;
 #include "ECLKarger.h"
 
 // check to see if edge exists in list
-static bool edgecheck(int i, int j, std::vector<std::pair<int, int>> & edges) {
+static bool edgecheck(int i, int j, std::span< const std::pair<int, int>> & edges) {
   const std::pair edge(std::min(i, j), std::max(i, j));
 
   return std::ranges::contains(edges, edge);
@@ -70,7 +71,7 @@ void init(const int nodes,
           const int* const __restrict__ nidx,
           const int* const __restrict__ nlist,
           int* const __restrict__ nstat,
-          std::vector<std::pair<int, int>> & edgecut)
+          std::span<const std::pair<int, int>> edgecut)
 {
   #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
   for (int v = 0; v < nodes; v++) {
@@ -106,7 +107,7 @@ void compute(const int nodes,
              const int* const __restrict__ nidx,
              const int* const __restrict__ nlist,
              int* const __restrict__ nstat,
-             std::vector<std::pair<int, int>> & edgecut)
+             std::span<const std::pair<int, int>> edgecut)
 {
   #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
   for (int v = 0; v < nodes; v++) {
@@ -163,7 +164,7 @@ static void verify(
   const int* const __restrict__ nidx,
   const int* const __restrict__ nlist,
   int* const __restrict__ nstat,
-  std::vector<std::pair<int, int>> & edgecut)
+  std::span<const std::pair<int, int>> edgecut)
 {
   if (nstat[v] >= 0) {
     if (nstat[v] != id) {fprintf(stderr, "ERROR: found incorrect ID value\n\n");  exit(-1);}
@@ -211,7 +212,7 @@ static void verifycc(
   const int *const __restrict__ nindex,
   const int *const __restrict__ nlist,
   int *nodestatus,
-  std::vector<std::pair<int, int>> & edgecut) {
+  std::span<const std::pair<int, int>> edgecut) {
 
   std::set<int> s1;
   for (int v = 0; v < nodes; v++) {
@@ -274,7 +275,7 @@ static void printData(const int nodes,
     }
   }
   printf("\n");
-
+~
   printf("Edgelist: ");
 
   for (const auto & it : edgelist) {
@@ -362,6 +363,7 @@ int main(int argc, char* argv[])
     show_console_cursor(false);
   }
 
+
   // start runtime
   struct timeval start, end;
   gettimeofday(&start, NULL);
@@ -369,22 +371,22 @@ int main(int argc, char* argv[])
   // iterate for number of permutations
   for (int p = 0; p < numpermutations; p++ ) {
 
-    // keep track of cut size
-    int cut_size = static_cast<int>( edgelist.size() / 2 );
-
     // shuffle initial edgelist
     std::ranges::shuffle(edgelist, gen);
 
-    // get first half of edges
-    std::vector edgecut(edgelist.begin(), (edgelist.begin() + cut_size ));
+    // keep track of cut size
+    int cut_size = static_cast<int>( edgelist.size() / 2 );
+
+    // keep track of end cut
+    int cut_end = cut_size;
 
     // loop through the array using binary search to find the cut of the edge permutation
     // for edges to keep
     while (true) {
 
       // test new nlist and nindex
-      init(g.nodes, g.nindex ,g.nlist, nodestatus, edgecut);
-      compute(g.nodes, g.nindex, g.nlist, nodestatus, edgecut);
+      init(g.nodes, g.nindex ,g.nlist, nodestatus, std::span(edgelist).subspan(0, cut_end));
+      compute(g.nodes, g.nindex, g.nlist, nodestatus, std::span(edgelist).subspan(0, cut_end));
       flatten(g.nodes, nodestatus);
 
       // verify results
@@ -396,28 +398,23 @@ int main(int argc, char* argv[])
       // connected components exit. Round up for getting better results
       cut_size = (cut_size + 1) / 2;
 
-      int edgeend;
-
       if (cc < 2)
       {
-        // update edgelist cut to remove 1/2 of edgecut size
-        edgeend = static_cast<int>( edgecut.size() ) - std::max(cut_size, 1);
+        // update cut_end to remove 1/2 of cut size
+        cut_end = cut_end - std::max(cut_size, 1);
       }
       else
       {
-        // update edgelist cut to add 1/2 of edgecut size
-        edgeend = static_cast<int>( edgecut.size() ) + std::max(cut_size, 1);
+        // update cut_end cut to add 1/2 of cut size
+        cut_end = cut_end + std::max(cut_size, 1);
       }
-
-      // create new cut of edgelist based on the edge end found
-      edgecut.assign(edgelist.begin(), edgelist.begin() + edgeend);
 
     }
 
     int currentcut = 0;
 
     // count how many cuts are actually necessary and keep track of cut edges
-    for (size_t i = edgecut.size(); i < edgelist.size(); i++ )
+    for (size_t i = cut_end; i < edgelist.size(); i++ )
     {
       std::pair curpair = edgelist[i];
 
@@ -429,7 +426,7 @@ int main(int argc, char* argv[])
     if ( currentcut < mincut ) { mincut = currentcut; }
 
     // verify cc
-    verifycc(g.nodes, g.nindex, g.nlist, nodestatus, edgecut);
+    verifycc(g.nodes, g.nindex, g.nlist, nodestatus, std::span(edgelist).subspan(0, cut_end));
 
     if (progress)
     {
