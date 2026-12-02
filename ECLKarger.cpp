@@ -368,6 +368,8 @@ int main(int argc, char* argv[])
     show_console_cursor(false);
   }
 
+  std::vector<std::pair<int, int>> finalcut;
+
   // start runtime
   struct timeval start, end;
   gettimeofday(&start, NULL);
@@ -434,18 +436,24 @@ int main(int argc, char* argv[])
     }
 
     int currentcut = 0;
+    std::vector<std::pair<int, int>> tempcut;
 
     // count how many cuts are actually necessary and keep track of cut edges
     for (size_t i = cut_end; i < edgelist.size(); i++ )
     {
       std::pair curpair = edgelist[i];
-
-      if (nodestatusmain[ curpair.first ] != nodestatusmain[ curpair.second ] ){ currentcut++; }
+      if (nodestatusmain[ curpair.first ] != nodestatusmain[ curpair.second ] ) {
+        tempcut.push_back(curpair);
+        currentcut++;
+      }
     }
 
     // if the currentcut cost is less than the mincut cost, set the mincut cost
     // to now be the current cutcost
-    if ( currentcut < mincut ) { mincut = currentcut; }
+    if ( currentcut < mincut ) {
+      mincut = currentcut;
+      finalcut = tempcut;
+    }
 
     // verify cc
     verifycc(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(0, cut_end));
@@ -465,6 +473,8 @@ int main(int argc, char* argv[])
   printf("compute time: %.4f s\n", runtime);
 
   printf("final edgecut cost: %d\n", mincut );
+  printf("final cut edges\n");
+  printedges(finalcut);
 
   delete[] nodestatusmain;
   delete[] nodestatusreserve;
