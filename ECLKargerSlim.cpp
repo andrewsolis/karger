@@ -150,24 +150,6 @@ void flatten(const int nodes, int* const __restrict__ nstat)
   }
 }
 
-static void verify(
-  const int v,
-  const int id,
-  const int* const __restrict__ nidx,
-  const int* const __restrict__ nlist,
-  int* const __restrict__ nstat,
-  std::span<const std::pair<int, int>> edgecut)
-{
-  if (nstat[v] >= 0) {
-    if (nstat[v] != id) {fprintf(stderr, "ERROR: found incorrect ID value\n\n");  exit(-1);}
-    nstat[v] = -1;
-    for (int i = nidx[v]; i < nidx[v + 1]; i++) {
-      if (edgecheck(v, nlist[i], edgecut))
-      verify(nlist[i], id, nidx, nlist, nstat, edgecut);
-    }
-  }
-}
-
 static std::vector<std::pair<int, int>> getedgelist(const int nodes,
                                                  const int* const __restrict__ nidx,
                                                  int * const __restrict__ nlist) {
