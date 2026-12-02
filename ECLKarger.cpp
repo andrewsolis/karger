@@ -111,35 +111,32 @@ void compute(const int nodes,
 {
   #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
   for (int v = 0; v < nodes; v++) {
-    const int vstat = nstat[v];
-    if (v != vstat) {
-      const int beg = nidx[v];
-      const int end = nidx[v + 1];
-      int vstat1 = representative(v, nstat);
-      for (int i = beg; i < end; i++) {
-        const int nli = nlist[i];
-        if (!edgecheck(v, nli, edgecut)){ continue; }
-        if (v > nli) {
-          int ostat = representative(nli, nstat);
-          bool repeat;
-          do {
-            repeat = false;
-            if (vstat1 != ostat) {
-              int ret;
-              if (vstat1 < ostat) {
-                if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
-                  ostat = ret;
-                  repeat = true;
-                }
-              } else {
-                if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
-                  vstat1 = ret;
-                  repeat = true;
-                }
+    const int beg = nidx[v];
+    const int end = nidx[v + 1];
+    int vstat1 = representative(v, nstat);
+    for (int i = beg; i < end; i++) {
+      const int nli = nlist[i];
+      if (!edgecheck(v, nli, edgecut)){ continue; }
+      if (v > nli) {
+        int ostat = representative(nli, nstat);
+        bool repeat;
+        do {
+          repeat = false;
+          if (vstat1 != ostat) {
+            int ret;
+            if (vstat1 < ostat) {
+              if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
+                ostat = ret;
+                repeat = true;
+              }
+            } else {
+              if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
+                vstat1 = ret;
+                repeat = true;
               }
             }
-          } while (repeat);
-        }
+          }
+        } while (repeat);
       }
     }
   }
@@ -401,7 +398,6 @@ int main(int argc, char* argv[])
 
     while (true) {
 
-      printf("loop count: %d\n", count++);
       // test new nlist and nindex
       compute(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(cut_begin, cut_end - cut_begin));
       flatten(g.nodes, nodestatusmain);
