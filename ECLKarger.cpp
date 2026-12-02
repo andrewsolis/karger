@@ -115,7 +115,7 @@ void compute(const int nodes,
     if (v != vstat) {
       const int beg = nidx[v];
       const int end = nidx[v + 1];
-      int vstat = representative(v, nstat);
+      int vstat1 = representative(v, nstat);
       for (int i = beg; i < end; i++) {
         const int nli = nlist[i];
         if (!edgecheck(v, nli, edgecut)){ continue; }
@@ -124,16 +124,16 @@ void compute(const int nodes,
           bool repeat;
           do {
             repeat = false;
-            if (vstat != ostat) {
+            if (vstat1 != ostat) {
               int ret;
-              if (vstat < ostat) {
-                if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat)) != ostat) {
+              if (vstat1 < ostat) {
+                if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
                   ostat = ret;
                   repeat = true;
                 }
               } else {
-                if ((ret = __sync_val_compare_and_swap(&nstat[vstat], vstat, ostat)) != vstat) {
-                  vstat = ret;
+                if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
+                  vstat1 = ret;
                   repeat = true;
                 }
               }
@@ -275,7 +275,7 @@ static void printData(const int nodes,
     }
   }
   printf("\n");
-~
+
   printf("Edgelist: ");
 
   for (const auto & it : edgelist) {
@@ -284,7 +284,7 @@ static void printData(const int nodes,
   printf("\n");
 }
 
-static void printedges(const std::vector<std::pair<int, int>>& edgelist) {
+static void printedges(const std::span<std::pair<int, int>> edgelist) {
   printf("edgelist.size(): %ld\n", edgelist.size() );
   printf("edges: ");
   for (const std::pair edge : edgelist){
@@ -293,6 +293,12 @@ static void printedges(const std::vector<std::pair<int, int>>& edgelist) {
 
   printf("\n");
 
+}
+
+static void printnodelist(const int nodes, const int* nodelist) {
+  for (int v = 0; v < nodes; v++) {
+    printf("node %d: %d\n", v, nodelist[v]);
+  }
 }
 
 int main(int argc, char* argv[])
@@ -341,8 +347,10 @@ int main(int argc, char* argv[])
   // if seed > -1, then a value was passed in, otherwise use a random value
   std::mt19937 gen( (seed != -1) ? seed : rd() );
 
-  // generate nodestatus array to store cc count
-  auto const nodestatus = new int [g.nodes];
+  // generate main nodestatus array
+  auto const nodestatusmain = new int [g.nodes];
+  // generate nodestatusreserve when needing to revert
+  auto const nodestatusreserve = new int[g.nodes];
 
   // initialize progress bar indicator
   ProgressBar bar{
@@ -363,7 +371,6 @@ int main(int argc, char* argv[])
     show_console_cursor(false);
   }
 
-
   // start runtime
   struct timeval start, end;
   gettimeofday(&start, NULL);
@@ -377,20 +384,30 @@ int main(int argc, char* argv[])
     // keep track of cut size
     int cut_size = static_cast<int>( edgelist.size() / 2 );
 
-    // keep track of end cut
+    //
+    // keep track of begin and end cut
+    int cut_begin = 0;
     int cut_end = cut_size;
+
+    // fill up initial nodelist array where each vertex's initial value is its own number
+    std::iota(nodestatusmain, nodestatusmain + g.nodes, 0);
+
+    // copy initial nodelist array to nodestatusreserve
+    std::copy_n(nodestatusmain, g.nodes, nodestatusreserve);
 
     // loop through the array using binary search to find the cut of the edge permutation
     // for edges to keep
+    int count = 0;
+
     while (true) {
 
+      printf("loop count: %d\n", count++);
       // test new nlist and nindex
-      init(g.nodes, g.nindex ,g.nlist, nodestatus, std::span(edgelist).subspan(0, cut_end));
-      compute(g.nodes, g.nindex, g.nlist, nodestatus, std::span(edgelist).subspan(0, cut_end));
-      flatten(g.nodes, nodestatus);
+      compute(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(cut_begin, cut_end - cut_begin));
+      flatten(g.nodes, nodestatusmain);
 
       // verify results
-      const int cc = getcc(g.nodes, nodestatus);
+      const int cc = getcc(g.nodes, nodestatusmain);
 
       if (cc == 2){ break; }
 
@@ -400,11 +417,20 @@ int main(int argc, char* argv[])
 
       if (cc < 2)
       {
+        // reset nodestatusmain array
+        std::copy_n(nodestatusreserve, g.nodes, nodestatusmain);
+
         // update cut_end to remove 1/2 of cut size
         cut_end = cut_end - std::max(cut_size, 1);
       }
       else
       {
+        // set nodestatusreserve to be new nodestatusmain
+        std::copy_n(nodestatusmain, g.nodes, nodestatusreserve);
+
+        // update begin cut to be cut_end
+        cut_begin = cut_end;
+
         // update cut_end cut to add 1/2 of cut size
         cut_end = cut_end + std::max(cut_size, 1);
       }
@@ -418,7 +444,7 @@ int main(int argc, char* argv[])
     {
       std::pair curpair = edgelist[i];
 
-      if (nodestatus[ curpair.first ] != nodestatus[ curpair.second ] ){ currentcut++; }
+      if (nodestatusmain[ curpair.first ] != nodestatusmain[ curpair.second ] ){ currentcut++; }
     }
 
     // if the currentcut cost is less than the mincut cost, set the mincut cost
@@ -426,7 +452,7 @@ int main(int argc, char* argv[])
     if ( currentcut < mincut ) { mincut = currentcut; }
 
     // verify cc
-    verifycc(g.nodes, g.nindex, g.nlist, nodestatus, std::span(edgelist).subspan(0, cut_end));
+    verifycc(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(0, cut_end));
 
     if (progress)
     {
@@ -444,7 +470,8 @@ int main(int argc, char* argv[])
 
   printf("final edgecut cost: %d\n", mincut );
 
-  delete[] nodestatus;
+  delete[] nodestatusmain;
+  delete[] nodestatusreserve;
 
   return 0;
 }
