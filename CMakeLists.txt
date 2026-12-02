@@ -9,7 +9,6 @@ add_executable(Karger-orig ECL-original.cpp ECLgraph.h)
 add_executable(ECLKarger ECLgraph.h ECLKarger.cpp)
 add_executable(ECLKargerSlim ECLgraph.h ECLKargerSlim.cpp)
 target_include_directories(ECLKarger PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/indicators/include)
-target_include_directories(ECLKargerSlim PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/indicators/include)
 
 set(BOOST_INCLUDE_LIBRARIES graph)
 add_subdirectory(boost EXCLUDE_FROM_ALL)
