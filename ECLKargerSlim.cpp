@@ -68,10 +68,7 @@ static inline int representative(const int idx, int* const __restrict__ nstat)
   return curr;
 }
 
-void compute(const int nodes,
-             const int* const __restrict__ nidx,
-             const int* const __restrict__ nlist,
-             int* const __restrict__ nstat,
+void compute(int* const __restrict__ nstat,
              std::span<const std::pair<int, int>> edgecut)
 {
   // loop through each edge in the edgecut and compute nodestatus
@@ -229,7 +226,7 @@ int main(int argc, char* argv[])
     while (true) {
 
       // test new nlist and nindex
-      compute(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(cut_begin, cut_end - cut_begin));
+      compute(nodestatusmain, std::span(edgelist).subspan(cut_begin, cut_end - cut_begin));
       flatten(g.nodes, nodestatusmain);
 
       // verify results
