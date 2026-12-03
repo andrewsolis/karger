@@ -67,28 +67,6 @@ static bool edgecheck(int i, int j, std::span< const std::pair<int, int>> & edge
   return std::ranges::contains(edges, edge);
 }
 
-void init(const int nodes,
-          const int* const __restrict__ nidx,
-          const int* const __restrict__ nlist,
-          int* const __restrict__ nstat,
-          std::span<const std::pair<int, int>> edgecut)
-{
-  #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
-  for (int v = 0; v < nodes; v++) {
-    const int beg = nidx[v];
-    const int end = nidx[v + 1];
-    int m = v;
-    int i = beg;
-    while ((m == v) && (i < end)) {
-      if (edgecheck(m, nlist[i], edgecut)) {
-        m = std::min(m, nlist[i]);
-      }
-      i++;
-    }
-    nstat[v] = m;
-  }
-}
-
 static inline int representative(const int idx, int* const __restrict__ nstat)
 {
   int curr = nstat[idx];

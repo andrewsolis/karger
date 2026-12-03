@@ -53,36 +53,6 @@ constexpr bool DEBUG_MODE = true;
 #include <sys/time.h>
 
 #include "ECLgraph.h"
-#include "ECLKarger.h"
-
-// check to see if edge exists in list
-static bool edgecheck(int i, int j, std::span< const std::pair<int, int>> & edges) {
-  const std::pair edge(std::min(i, j), std::max(i, j));
-
-  return std::ranges::contains(edges, edge);
-}
-
-void init(const int nodes,
-          const int* const __restrict__ nidx,
-          const int* const __restrict__ nlist,
-          int* const __restrict__ nstat,
-          std::span<const std::pair<int, int>> edgecut)
-{
-  #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
-  for (int v = 0; v < nodes; v++) {
-    const int beg = nidx[v];
-    const int end = nidx[v + 1];
-    int m = v;
-    int i = beg;
-    while ((m == v) && (i < end)) {
-      if (edgecheck(m, nlist[i], edgecut)) {
-        m = std::min(m, nlist[i]);
-      }
-      i++;
-    }
-    nstat[v] = m;
-  }
-}
 
 static inline int representative(const int idx, int* const __restrict__ nstat)
 {
@@ -104,42 +74,45 @@ void compute(const int nodes,
              int* const __restrict__ nstat,
              std::span<const std::pair<int, int>> edgecut)
 {
-  #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
-  for (int v = 0; v < nodes; v++) {
-    const int beg = nidx[v];
-    const int end = nidx[v + 1];
-    int vstat1 = representative(v, nstat);
-    for (int i = beg; i < end; i++) {
-      const int nli = nlist[i];
-      if (!edgecheck(v, nli, edgecut)){ continue; }
-      if (v > nli) {
-        int ostat = representative(nli, nstat);
-        bool repeat;
-        do {
-          repeat = false;
-          if (vstat1 != ostat) {
-            int ret;
-            if (vstat1 < ostat) {
-              if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
-                ostat = ret;
-                repeat = true;
-              }
-            } else {
-              if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
-                vstat1 = ret;
-                repeat = true;
-              }
-            }
+  // loop through each edge in the edgecut and compute nodestatus
+  // based on vertices of each edge
+  for (std::pair edge: edgecut) {
+
+    int v1 = edge.first;
+    int v2 = edge.second;
+
+    // calculate which vertex is higher than the other
+    const int hi = v1 > v2 ? v1: v2;
+    const int lo = v1 < v2 ? v1: v2;
+
+    // assign vstat1 and ostat based on hi and lo computed above
+    int vstat1 = representative(hi, nstat);
+    int ostat = representative(lo, nstat);
+
+    // run loop until no new status is found
+    bool repeat;
+    do {
+      repeat = false;
+      if (vstat1 != ostat) {
+        int ret;
+        if (vstat1 < ostat) {
+          if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
+            ostat = ret;
+            repeat = true;
           }
-        } while (repeat);
+        } else {
+          if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
+            vstat1 = ret;
+            repeat = true;
+          }
+        }
       }
-    }
+    } while (repeat);
   }
 }
 
 void flatten(const int nodes, int* const __restrict__ nstat)
 {
-  #pragma omp parallel for default(none) shared(nodes, nstat)
   for (int v = 0; v < nodes; v++) {
     int next, vstat = nstat[v];
     const int old = vstat;
