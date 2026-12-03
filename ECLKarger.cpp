@@ -81,13 +81,10 @@ static inline int representative(const int idx, int* const __restrict__ nstat)
   return curr;
 }
 
-void compute(const int nodes,
-             const int* const __restrict__ nidx,
-             const int* const __restrict__ nlist,
+void compute(
              int* const __restrict__ nstat,
              std::span<const std::pair<int, int>> edgecut)
 {
-  #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
 
     for (std::pair edge: edgecut) {
       int v1 = edge.first;
@@ -121,7 +118,6 @@ void compute(const int nodes,
 
 void flatten(const int nodes, int* const __restrict__ nstat)
 {
-  #pragma omp parallel for default(none) shared(nodes, nstat)
   for (int v = 0; v < nodes; v++) {
     int next, vstat = nstat[v];
     const int old = vstat;
@@ -193,11 +189,8 @@ static void verifycc(
     s1.insert(nodestatus[v]);
   }
 
-  for (int v = 0; v < nodes; v++) {
-    for (int i = nindex[v]; i < nindex[v + 1]; i++) {
-      if (!edgecheck(v, nlist[i], edgecut)) { continue; }
-      if (nodestatus[nlist[i]] != nodestatus[v]) {fprintf(stderr, "ERROR: found adjacent nodes in different components\n\n");  exit(-1);}
-    }
+  for (std::pair edge : edgecut) {
+    if (nodestatus[edge.first] != nodestatus[edge.second]) {fprintf(stderr, "ERROR: found adjacent nodes in different components\n\n");  exit(-1);}
   }
 
   for (int v = 0; v < nodes; v++) {
@@ -349,10 +342,13 @@ int main(int argc, char* argv[])
 
   // start runtime
   struct timeval start, end;
-  gettimeofday(&start, NULL);
+
+  double runtime = 0.0;
 
   // iterate for number of permutations
   for (int p = 0; p < numpermutations; p++ ) {
+
+    gettimeofday(&start, NULL);
 
     // shuffle initial edgelist
     std::ranges::shuffle(edgelist, gen);
@@ -377,7 +373,7 @@ int main(int argc, char* argv[])
     while (true) {
 
       // test new nlist and nindex
-      compute(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(cut_begin, cut_end - cut_begin));
+      compute(nodestatusmain, std::span(edgelist).subspan(cut_begin, cut_end - cut_begin));
       flatten(g.nodes, nodestatusmain);
 
       // verify results
@@ -431,6 +427,10 @@ int main(int argc, char* argv[])
       finalcut = tempcut;
     }
 
+    gettimeofday(&end, NULL);
+
+    runtime += end.tv_sec + end.tv_usec / 1000000.0 - start.tv_sec - start.tv_usec / 1000000.0;
+
     // verify cc
     // NOTE: the edgelist may contain edges that aren't actually necessary to remove because they exist in the same
     // cc, but for validation it is still okay to include them.
@@ -446,8 +446,6 @@ int main(int argc, char* argv[])
   // Show cursor
   show_console_cursor(true);
 
-  gettimeofday(&end, NULL);
-  double runtime = end.tv_sec + end.tv_usec / 1000000.0 - start.tv_sec - start.tv_usec / 1000000.0;
   printf("compute time: %.4f s\n", runtime);
 
   printf("final edgecut cost: %d\n", mincut );
