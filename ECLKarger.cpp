@@ -110,36 +110,35 @@ void compute(const int nodes,
              std::span<const std::pair<int, int>> edgecut)
 {
   #pragma omp parallel for schedule(guided) default(none) shared(nodes, nidx, nlist, nstat)
-  for (int v = 0; v < nodes; v++) {
-    const int beg = nidx[v];
-    const int end = nidx[v + 1];
-    int vstat1 = representative(v, nstat);
-    for (int i = beg; i < end; i++) {
-      const int nli = nlist[i];
-      if (!edgecheck(v, nli, edgecut)){ continue; }
-      if (v > nli) {
-        int ostat = representative(nli, nstat);
-        bool repeat;
-        do {
-          repeat = false;
-          if (vstat1 != ostat) {
-            int ret;
-            if (vstat1 < ostat) {
-              if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
-                ostat = ret;
-                repeat = true;
-              }
-            } else {
-              if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
-                vstat1 = ret;
-                repeat = true;
-              }
+
+    for (std::pair edge: edgecut) {
+      int v1 = edge.first;
+      int v2 = edge.second;
+
+      const int hi = v1 > v2 ? v1: v2;
+      const int lo = v1 < v2 ? v1: v2;
+
+      int vstat1 = representative(hi, nstat);
+      int ostat = representative(lo, nstat);
+      bool repeat;
+      do {
+        repeat = false;
+        if (vstat1 != ostat) {
+          int ret;
+          if (vstat1 < ostat) {
+            if ((ret = __sync_val_compare_and_swap(&nstat[ostat], ostat, vstat1)) != ostat) {
+              ostat = ret;
+              repeat = true;
+            }
+          } else {
+            if ((ret = __sync_val_compare_and_swap(&nstat[vstat1], vstat1, ostat)) != vstat1) {
+              vstat1 = ret;
+              repeat = true;
             }
           }
-        } while (repeat);
-      }
+        }
+      } while (repeat);
     }
-  }
 }
 
 void flatten(const int nodes, int* const __restrict__ nstat)
@@ -383,7 +382,6 @@ int main(int argc, char* argv[])
     // keep track of cut size
     int cut_size = static_cast<int>( edgelist.size() / 2 );
 
-    //
     // keep track of begin and end cut
     int cut_begin = 0;
     int cut_end = cut_size;
@@ -456,6 +454,8 @@ int main(int argc, char* argv[])
     }
 
     // verify cc
+    // NOTE: the edgelist may contain edges that aren't actually necessary to remove because they exist in the same
+    // cc, but for validation it is still okay to include them.
     verifycc(g.nodes, g.nindex, g.nlist, nodestatusmain, std::span(edgelist).subspan(0, cut_end));
 
     if (progress)
