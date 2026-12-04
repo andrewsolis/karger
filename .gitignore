@@ -5,3 +5,4 @@ Karger
 *.out
 *.exe
 graphGen/generatedGraphs/
+build/

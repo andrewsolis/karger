@@ -64,7 +64,7 @@ constexpr bool DEBUG_MODE = true;
 static bool edgecheck(int i, int j, std::span< const std::pair<int, int>> & edges) {
   const std::pair edge(std::min(i, j), std::max(i, j));
 
-  return std::ranges::contains(edges, edge);
+  return std::ranges::find(edges, edge) != std::ranges::end(edges);
 }
 
 static inline int representative(const int idx, int* const __restrict__ nstat)
@@ -327,7 +327,7 @@ int main(int argc, char* argv[])
     option::Lead{"■"},
     option::Remainder{"-"},
     option::End{" ]"},
-    option::PostfixText{std::format("Running Permutation {}/{}", 1, numpermutations)},
+    option::PostfixText{"Running Permutation " + std::to_string(1) + "/" + std::to_string(numpermutations)},
     option::MaxProgress(numpermutations),
     option::ForegroundColor{Color::green},
     option::ShowElapsedTime{true},
@@ -438,7 +438,7 @@ int main(int argc, char* argv[])
 
     if (progress)
     {
-      bar.set_option(option::PostfixText{std::format("Running Permutation {}/{}", p + 1, numpermutations)});
+      bar.set_option(option::PostfixText{ "Running Permutation " + std::to_string(p + 1) + "/" + std::to_string(numpermutations) });
       bar.tick();
     }
   }
